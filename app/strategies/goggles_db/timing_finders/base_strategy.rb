@@ -22,10 +22,17 @@ module GogglesDb
     #
     class BaseStrategy
       # Base search method for this family of Strategies.
-      # Returns a scoped MIR relation.
+      # Returns a scoped MIR relation, which includes only the swimmer's non-disqualified
+      # results *with a positive timing*.
+      #
+      # A result without a time (a "no-show": not disqualified, zeroed timing, rank 0)
+      # must never be suggested as an entry time, so +with_time+ is required along with
+      # +qualifications+ (+valid_for_ranking+ would also exclude the +out_of_race+ rows,
+      # which is a change in semantics that is not needed here).
       #
       def search_by(swimmer, _meeting, event_type, pool_type)
         GogglesDb::MeetingIndividualResult.qualifications
+                                          .with_time
                                           .for_swimmer(swimmer)
                                           .for_event_type(event_type)
                                           .for_pool_type(pool_type)
