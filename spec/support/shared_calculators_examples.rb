@@ -22,10 +22,17 @@ module GogglesDb
     let(:fixture_badge) { GogglesDb::Badge.for_season_type(fixture_season_type).first(2000).sample }
 
     # These 2 will yield a strategy *with* an existing StandardTiming:
+    # (The test domain holds some duplicated tuples -- two StandardTimings with different times for the same season,
+    # pool, event, gender & category: the strategy always finds the first row of a tuple, so that is the row to
+    # expect, whichever one of the two gets sampled. Expecting the sampled row made these examples fail at random.)
     let(:expected_std_timing) do
-      GogglesDb::StandardTiming.includes(:category_type)
-                               .where('category_types.relay': false)
-                               .first(5000).sample
+      sampled = GogglesDb::StandardTiming.includes(:category_type)
+                                         .where('category_types.relay': false)
+                                         .first(5000).sample
+      GogglesDb::StandardTiming.where(
+        season_id: sampled.season_id, pool_type_id: sampled.pool_type_id, gender_type_id: sampled.gender_type_id,
+        category_type_id: sampled.category_type_id, event_type_id: sampled.event_type_id
+      ).first
     end
 
     # This will yield a strategy *without* an existing StandardTiming:

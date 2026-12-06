@@ -4,10 +4,16 @@ require 'rails_helper'
 
 module GogglesDb
   RSpec.describe CmdSelectScoreCalculator, type: :command do
+    # (The test domain holds some duplicated tuples -- two StandardTimings for the same season, pool, event, gender &
+    # category: the calculator always finds the first row of a tuple, so that is the row to expect.)
     let(:expected_std_timing) do
-      GogglesDb::StandardTiming.includes(:category_type)
-                               .where('category_types.relay': false)
-                               .first(5000).sample
+      sampled = GogglesDb::StandardTiming.includes(:category_type)
+                                         .where('category_types.relay': false)
+                                         .first(5000).sample
+      GogglesDb::StandardTiming.where(
+        season_id: sampled.season_id, pool_type_id: sampled.pool_type_id, gender_type_id: sampled.gender_type_id,
+        category_type_id: sampled.category_type_id, event_type_id: sampled.event_type_id
+      ).first
     end
 
     before { expect(expected_std_timing).to be_a(StandardTiming).and be_valid }
