@@ -43,6 +43,10 @@ module GogglesDb
     #++
 
     describe '#search_by' do
+      it_behaves_like('a TimingFinder strategy #search_by that ignores timeless, non-disqualified MIRs') do
+        let(:finder) { described_class.new }
+      end
+
       context 'when the parameters scope out existing MIRs,' do
         subject { described_class.new.search_by(fixture_swimmer, fixture_meeting, fixture_event_type, fixture_pool_type) }
 

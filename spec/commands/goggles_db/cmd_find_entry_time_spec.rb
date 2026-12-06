@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+# (Raw column updates are intentional here: they build timeless, non-disqualified rows, which validations may refuse)
+# rubocop:disable Rails/SkipsModelValidations
+
 require 'rails_helper'
 
 module GogglesDb
@@ -70,6 +73,51 @@ module GogglesDb
             else
               expect(subject.mir.to_timing).to eq(subject.result)
             end
+          end
+        end
+      end
+    end
+    #-- --------------------------------------------------------------------------
+    #++
+
+    context 'when the swimmer has timeless, non-disqualified MIRs for the same event & pool type,' do
+      let(:same_event_ids) do
+        GogglesDb::MeetingIndividualResult.for_swimmer(fixture_swimmer)
+                                          .for_event_type(fixture_event_type)
+                                          .for_pool_type(fixture_pool_type)
+                                          .pluck(:id)
+      end
+
+      before { Prosopite.pause }
+
+      after { Prosopite.resume }
+
+      EntryTimeType.find_each do |entry_time_type|
+        describe "#call (EntryTimeType '#{entry_time_type.code}')" do
+          subject { described_class.call(fixture_swimmer, fixture_meeting, fixture_event_type, fixture_pool_type, entry_time_type) }
+
+          it 'never suggests a timeless MIR (a timed one is still found)' do
+            others = same_event_ids - [fixture_mir.id]
+            GogglesDb::MeetingIndividualResult.where(id: others)
+                                              .update_all(minutes: 0, seconds: 0, hundredths: 0, disqualified: false, rank: 0)
+            fixture_mir.update_columns(minutes: 1, seconds: 23, hundredths: 45, disqualified: false, rank: 1)
+
+            expect(subject).to be_successful
+            if entry_time_type.manual?
+              expect(subject.result).to eq(Timing.new)
+            else
+              expect(subject.mir.id).to eq(fixture_mir.id)
+              expect(subject.result.to_hundredths).to eq(8345)
+            end
+          end
+
+          it 'suggests "no time" when all the MIRs are timeless and not disqualified' do
+            GogglesDb::MeetingIndividualResult.where(id: same_event_ids)
+                                              .update_all(minutes: 0, seconds: 0, hundredths: 0, disqualified: false, rank: 0)
+
+            expect(subject).to be_successful
+            expect(subject.result).to eq(Timing.new)
+            expect(subject.mir).to be_a_new_record
           end
         end
       end
@@ -151,3 +199,4 @@ module GogglesDb
     #++
   end
 end
+# rubocop:enable Rails/SkipsModelValidations

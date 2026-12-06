@@ -1,7 +1,7 @@
 PATH
   remote: .
   specs:
-    goggles_db (0.10.82)
+    goggles_db (0.20.0)
       acts-as-taggable-on
       acts_as_votable
       caxlsx

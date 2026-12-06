@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+# (Raw column updates are intentional here: they build timeless, non-disqualified rows, which validations may refuse)
+# rubocop:disable Rails/SkipsModelValidations
+
 require 'rails_helper'
 require 'support/shared_method_existence_examples'
 
@@ -36,6 +39,21 @@ module GogglesDb
     it_behaves_like('responding to a list of methods', %i[search_by])
 
     describe '#search_by' do
+      context 'when the swimmer has a timeless, non-disqualified MIR for the same event & pool type,' do
+        before do
+          Prosopite.pause
+          fixture_mir.update_columns(minutes: 0, seconds: 0, hundredths: 0, disqualified: false, rank: 0)
+        end
+
+        after { Prosopite.resume }
+
+        it 'does not include it' do
+          result = described_class.new.search_by(fixture_swimmer, nil, fixture_event_type, fixture_pool_type)
+          expect(result.pluck(:id)).not_to include(fixture_mir.id)
+          expect(result.with_no_time).to be_empty
+        end
+      end
+
       context 'when the parameters scope out existing MIRs,' do
         subject { described_class.new.search_by(fixture_swimmer, nil, fixture_event_type, fixture_pool_type) }
 
@@ -68,3 +86,4 @@ module GogglesDb
     end
   end
 end
+# rubocop:enable Rails/SkipsModelValidations
