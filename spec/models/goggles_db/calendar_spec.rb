@@ -26,6 +26,7 @@ module GogglesDb
         'having one or more required associations',
         %i[season]
       )
+
       it 'has a valid Season' do
         expect(subject.season).to be_a(Season).and be_valid
       end

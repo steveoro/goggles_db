@@ -510,7 +510,7 @@ module GogglesDb # rubocop:disable Metrics/ModuleLength
         create(:meeting_individual_result, **attrs)
       end
 
-      after { described_class.with_base_year.to_a }
+      after { described_class.with_base_year }
 
       it 'uses the provided base year to select the current championship season' do # rubocop:disable RSpec/ExampleLength
         current_session = create_season_with_meeting(
@@ -579,6 +579,117 @@ module GogglesDb # rubocop:disable Metrics/ModuleLength
         )
 
         expect(rows).to be_empty
+      end
+    end
+
+    # (0.41.0) One row for each swimmer, event and pool with a result in the base year: its best result of that
+    # year, next to the best one of the three years before. Base year 3000 in every example.
+    describe 'the row of a swimmer, event and pool' do
+      let(:event_type) { GogglesDb::EventType.find(11) }
+      let(:gender_type) { GogglesDb::GenderType.male }
+      let(:pool_type) { GogglesDb::PoolType.find(1) }
+
+      # A meeting session of a new season starting in September of +year+ (championship year: +year+).
+      def session_of_year(year, season_type_id = 1, date: nil)
+        season = create(:season, season_type_id: season_type_id, begin_date: Date.new(year, 9, 1), end_date: Date.new(year + 1, 6, 30),
+                                 header_year: "#{year}/#{year + 1}")
+        meeting = create(:meeting, season: season, header_date: date || Date.new(year, 11, 30))
+        create(:meeting_session, meeting: meeting, scheduled_date: meeting.header_date)
+      end
+
+      def result_in(meeting_session, seconds:, like: nil, **overrides)
+        program = create(:meeting_program, meeting_session: meeting_session, event_type: overrides.delete(:event_type) || event_type,
+                                           gender_type: gender_type, pool_type: overrides.delete(:pool_type) || pool_type)
+        attrs = { meeting_program: program, minutes: 0, seconds: seconds, hundredths: 0, disqualified: false }
+        attrs.merge!(swimmer: like.swimmer, team: like.team, team_affiliation: like.team_affiliation) if like
+        create(:meeting_individual_result, **attrs, **overrides)
+      end
+
+      def rows_of(swimmer_id)
+        described_class.with_base_year(3000).where(swimmer_id: swimmer_id, event_type_id: event_type.id, pool_type_id: pool_type.id).to_a
+      end
+
+      after { described_class.with_base_year }
+
+      it 'holds the fastest result of the base year and the fastest of the three years before' do
+        slower = result_in(session_of_year(3000), seconds: 32)
+        current = result_in(session_of_year(3000, 8), seconds: 31, like: slower)
+        result_in(session_of_year(2999), seconds: 34, like: slower)
+        other_team = create(:team)
+        old = result_in(session_of_year(2998), seconds: 33, like: slower, team: other_team)
+        result_in(session_of_year(2997), seconds: 35, like: slower)
+
+        rows = rows_of(slower.swimmer_id)
+        expect(rows.size).to eq(1)
+        expect(rows.first).to have_attributes(
+          meeting_individual_result_id: current.id, total_hundredths: 3100, seconds: 31,
+          team_id: current.team_id, meeting_id: current.meeting.id, season_id: current.season.id,
+          old_meeting_individual_result_id: old.id, old_total_hundredths: 3300, old_seconds: 33, old_meeting_id: old.meeting.id
+        )
+      end
+
+      it 'gives no row to a swimmer with results in the years before only' do
+        old = result_in(session_of_year(2999), seconds: 34)
+        expect(rows_of(old.swimmer_id)).to be_empty
+      end
+
+      it 'takes the previous result from the same event and the same pool only' do
+        current = result_in(session_of_year(3000), seconds: 31)
+        old = result_in(session_of_year(2999), seconds: 35, like: current)
+        result_in(session_of_year(2999), seconds: 30, like: current, pool_type: GogglesDb::PoolType.find(2))
+        result_in(session_of_year(2998), seconds: 29, like: current, event_type: GogglesDb::EventType.find(12))
+
+        rows = rows_of(current.swimmer_id)
+        expect(rows.size).to eq(1)
+        expect(rows.first).to have_attributes(meeting_individual_result_id: current.id, old_meeting_individual_result_id: old.id,
+                                              old_total_hundredths: 3500)
+      end
+
+      it 'takes no account of the results of the years after the base year' do
+        current = result_in(session_of_year(3000), seconds: 32)
+        result_in(session_of_year(3001), seconds: 25, like: current)
+
+        rows = rows_of(current.swimmer_id)
+        expect(rows.size).to eq(1)
+        expect(rows.first).to have_attributes(meeting_individual_result_id: current.id, old_meeting_individual_result_id: nil)
+      end
+
+      it 'leaves out the disqualified results and the ones without a time, on both sides' do
+        current = result_in(session_of_year(3000), seconds: 32)
+        result_in(session_of_year(3000, 8), seconds: 29, like: current, disqualified: true)
+        result_in(session_of_year(3000, 8), seconds: 0, like: current)
+        old = result_in(session_of_year(2999), seconds: 34, like: current)
+        result_in(session_of_year(2998), seconds: 30, like: current, disqualified: true)
+        result_in(session_of_year(2998), seconds: 0, like: current)
+
+        rows = rows_of(current.swimmer_id)
+        expect(rows.size).to eq(1)
+        expect(rows.first).to have_attributes(meeting_individual_result_id: current.id, old_meeting_individual_result_id: old.id)
+      end
+
+      # (The most recent meetings are made first here, so that their ids are the lowest.)
+      it 'takes the most recent meeting among equal times, on both sides' do
+        latest = result_in(session_of_year(3000, date: Date.new(3001, 3, 1)), seconds: 31)
+        result_in(session_of_year(3000, 8), seconds: 31, like: latest)
+        latest_old = result_in(session_of_year(2999), seconds: 33, like: latest)
+        result_in(session_of_year(2998), seconds: 33, like: latest)
+
+        expect(rows_of(latest.swimmer_id).map { |row| [row.meeting_individual_result_id, row.old_meeting_individual_result_id] })
+          .to eq([[latest.id, latest_old.id]])
+      end
+
+      # (Version 8. The same swim stored twice, as in two programs of one meeting: only the result id tells the rows
+      # apart, and without it the row taken could change from one query to the next.)
+      it 'takes the result with the lowest id among results equal in time, date and meeting' do
+        session = session_of_year(3000)
+        old_session = session_of_year(2999)
+        first = result_in(session, seconds: 31)
+        result_in(session, seconds: 31, like: first)
+        first_old = result_in(old_session, seconds: 33, like: first)
+        result_in(old_session, seconds: 33, like: first)
+
+        expect(rows_of(first.swimmer_id).map { |row| [row.meeting_individual_result_id, row.old_meeting_individual_result_id] })
+          .to eq([[first.id, first_old.id]])
       end
     end
   end

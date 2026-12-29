@@ -19,6 +19,7 @@ module GogglesDb
         'having one or more required associations',
         %i[badge swimmer season team]
       )
+
       it 'has a valid badge' do
         expect(subject.badge).to be_a(Badge).and be_valid
       end

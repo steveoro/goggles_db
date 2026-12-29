@@ -20,6 +20,7 @@ module GogglesDb
         %i[swimmer team_affiliation season team category_type entry_time_type
            season_type gender_type]
       )
+
       it 'has a valid Swimmer' do
         expect(subject.swimmer).to be_a(Swimmer).and be_valid
       end
