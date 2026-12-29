@@ -34,10 +34,14 @@ module GogglesDb
 
       private
 
+      # The view rows of the selected swimmers, in swimmer, event and pool order (0.41.0). The order matters: rows
+      # with equal scores (every row without a previous timing scores 1000) are kept by their place in the list, so
+      # the same order at every run gives the same top rows.
       def source_rows
         @source_rows ||= @rows || GogglesDb::BestSwimmerCurrentVsPreviousResult
                          .where(team_id: @team_id, swimmer_id: @swimmer_ids)
                          .includes(:event_type, :pool_type, :meeting)
+                         .order(:swimmer_id, :event_type_id, :pool_type_id)
       end
 
       def scored_rows_for(swimmer_rows)

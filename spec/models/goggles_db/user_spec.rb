@@ -865,6 +865,7 @@ module GogglesDb
 
             # (Subject method is invoked in shared examples)
             it_behaves_like('#associate_to_swimmer! skipping updates', true)
+
             it 'returns the specified swimmer anyway' do
               expect(fixture_user.associate_to_swimmer!(fixture_swimmer)).to eq(fixture_swimmer)
             end
@@ -918,6 +919,7 @@ module GogglesDb
 
             # (Subject method is invoked in shared examples)
             it_behaves_like('#associate_to_swimmer! skipping updates', true)
+
             it 'returns the specified swimmer anyway' do
               expect(fixture_user.associate_to_swimmer!(fixture_swimmer)).to eq(fixture_swimmer)
             end

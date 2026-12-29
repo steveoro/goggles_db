@@ -17,6 +17,21 @@ RSpec.describe GogglesDb::GogglesCup::RankingCalculator do
     instance_double(GogglesDb::BestSwimmerCurrentVsPreviousResult, **base_row, **attributes)
   end
 
+  # (Rows with equal scores, as the ones without a previous timing, are kept by their place in the list: the same
+  # order at every run gives the same top rows, hence the same "out of date" verdict in goggles_admin2.)
+  it 'reads its rows from the view in swimmer, event and pool order' do
+    queries = []
+    listener = lambda do |*args|
+      payload = args.last
+      queries << payload[:sql] if payload[:name] != 'SCHEMA' && payload[:sql].include?('FROM `best_swimmer_current_vs_previous_results`')
+    end
+    ActiveSupport::Notifications.subscribed(listener, 'sql.active_record') do
+      described_class.new(team_id: 1, swimmer_ids: [1, 2]).call
+    end
+
+    expect(queries.first).to match(/ORDER BY \S+`swimmer_id` ASC, \S+`event_type_id` ASC, \S+`pool_type_id` ASC\z/)
+  end
+
   it 'sets row_score to 1000 when old_total_hundredths is nil' do
     result = described_class.new(team_id: 1, swimmer_ids: [1], rows: [row(old_total_hundredths: nil)]).call
 
